@@ -21,6 +21,28 @@ enum WindowServer {
         }
     }
 
+    /// The frames of every window at the status window level, on screen or not.
+    static func statusWindowFrames() -> [CGRect] {
+        guard let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        let statusLevel = Int(CGWindowLevelForKey(.statusWindow))
+        return list.compactMap { entry in
+            guard
+                entry[kCGWindowLayer as String] as? Int == statusLevel,
+                let bounds = entry[kCGWindowBounds as String] as? NSDictionary
+            else { return nil }
+            return CGRect(dictionaryRepresentation: bounds)
+        }
+    }
+
+    /// `frame`, in AppKit's global coordinates with a bottom-left origin, in the window
+    /// server's, with a top-left origin at the main display's top-left corner.
+    static func globalFrame(_ frame: NSRect) -> CGRect {
+        let mainDisplayHeight = CGDisplayBounds(CGMainDisplayID()).height
+        return CGRect(x: frame.minX, y: mainDisplayHeight - frame.maxY, width: frame.width, height: frame.height)
+    }
+
     /// The bounds of every active display.
     static func displayBounds() -> [CGRect] {
         var count: UInt32 = 0

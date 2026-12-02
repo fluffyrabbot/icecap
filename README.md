@@ -91,11 +91,16 @@ helper cannot be started at all, icecap gives up at once. The helper ends when i
 closes, so it ends with icecap however icecap ends.
 
 icecap hides the group only while what it hides can be shown again: while it holds the
-Accessibility permission, and while its chevron is in the menu bar. macOS takes a status
-item out of the menu bar when its application is turned off under Allow in the Menu Bar;
-icecap watches its chevron's `isVisible` and shows the group when that happens. Only one
-copy of icecap runs at a time: a copy that starts asks any other to quit, since two would
-share one divider position and push each other's icons.
+Accessibility permission, and while its chevron is in the menu bar, which icecap follows
+through the chevron's `isVisible`. Turning icecap off under Allow in the Menu Bar leaves
+`isVisible` set, but the one switch covers both the chevron and the helper's spacer: macOS
+stops drawing both, so every icon is shown and nothing stays hidden. macOS draws each
+status item in windows of Control Center's; icecap compares its chevron's window with them
+to tell that it is turned off, so that opening icecap again explains instead of showing a
+menu at a chevron that is not there. The icons of other applications turned off there are
+parked 22 points tall at the top of a display, off the menu bar's row, and are left out
+of the group. Only one copy of icecap runs at a time: a copy that starts asks any other to
+quit, since two would share one divider position and push each other's icons.
 
 icecap pre-measures the hidden group and the active status area boundary in the
 background — refreshing on application, display, Space, wake, and arrangement changes,
@@ -154,8 +159,8 @@ Install Update….
   dragging the chevron also tries again. icecap notices a drag by the change in the
   chevron's recorded position, which macOS may also rewrite when other icons are dragged,
   so arranging other icons may restart the helper once.
-- Allow in the Menu Bar lists the helper as `icecap-spacer`. Turned off there, it can no
-  longer hide anything: its helpers fail, and icecap leaves the group shown and says so.
+- Allow in the Menu Bar lists icecap and its helper as one application, `icecap`. Turned
+  off there, icecap hides nothing and shows no chevron until it is turned on again.
 - The Accessibility API reports icon positions for the display whose menu bar is active.
 
 ## Development

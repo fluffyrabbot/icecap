@@ -137,25 +137,40 @@ final class DividerController: NSObject {
 
     /// icecap was opened again while running, as from the Finder or Spotlight: the one way
     /// to reach it when its chevron is out of the menu bar. Shows the context menu at the
-    /// chevron, returning the chevron to the menu bar first if the system removed it.
+    /// chevron, returning the chevron to the menu bar first if it was removed, and explains
+    /// instead when icecap is turned off under Allow in the Menu Bar.
     func reopen() {
         Self.log.notice("opened again while running")
         guard let item = dividerItem else { return }
-        guard !item.isVisible else {
-            showContextMenuWhenActive()
+        if item.isVisible {
+            if isDividerDrawn {
+                showContextMenuWhenActive()
+            } else {
+                explainDividerNotAllowed()
+            }
             return
         }
         item.isVisible = true
         Task { [weak self] in
-            // The system turns a status item it does not allow straight back off.
             try? await Task.sleep(for: .seconds(1))
             guard let self, let item = self.dividerItem else { return }
-            if item.isVisible {
+            if item.isVisible, self.isDividerDrawn {
                 self.showContextMenuWhenActive()
             } else {
                 self.explainDividerNotAllowed()
             }
         }
+    }
+
+    /// Whether the menu bar draws the chevron. While icecap is turned off under Allow in the
+    /// Menu Bar, the chevron still reports itself visible, and the system parks the spacer
+    /// with it, so every icon is shown.
+    private var isDividerDrawn: Bool {
+        guard let frame = dividerItem?.button?.window?.frame else { return false }
+        return Divider.isDrawn(
+            windowFrame: WindowServer.globalFrame(frame),
+            statusWindowFrames: WindowServer.statusWindowFrames()
+        )
     }
 
     /// Shows the context menu without a click on the chevron. Opened from the Finder or
@@ -340,7 +355,9 @@ final class DividerController: NSObject {
                   self.visibility.isHidden,
                   self.lastAppliedCommand?.generation == generation,
                   self.lastAppliedCommand?.command == .hide,
-                  !self.isDividerOnScreen
+                  !self.isDividerOnScreen,
+                  // A chevron the menu bar does not draw is parked, not pushed.
+                  self.isDividerDrawn
             else { return }
             self.handle(.dividerPushedOff(generation))
         }
@@ -417,7 +434,7 @@ final class DividerController: NSObject {
     /// Tells the person that the system keeps the divider out of the menu bar, and offers
     /// the settings that return it.
     private func explainDividerNotAllowed() {
-        Self.log.error("the chevron could not be returned to the menu bar; icecap is turned off in the menu bar settings")
+        Self.log.error("the menu bar does not draw the chevron; icecap is turned off under Allow in the Menu Bar")
         NSApp.activate()
         let alert = NSAlert()
         alert.messageText = "icecap is turned off in the menu bar"
@@ -1084,9 +1101,13 @@ final class DividerController: NSObject {
             if scheduleSettleRetryIfNeeded(for: generation) {
                 Self.log.info("hidden group \(String(describing: position), privacy: .public); measuring it again later")
             } else if position == .onDisplay {
-                Self.log.error("the spacer widened, but the hidden group still lies on the display")
                 settleRetryAttempts = 0
-                handle(.groupNotPushedOff(generation))
+                if isDividerDrawn {
+                    Self.log.error("the spacer widened, but the hidden group still lies on the display")
+                    handle(.groupNotPushedOff(generation))
+                } else {
+                    Self.log.notice("the menu bar draws neither the chevron nor the spacer, as while icecap is turned off under Allow in the Menu Bar")
+                }
             } else {
                 Self.log.notice("the hidden group could not be measured: \(String(describing: position), privacy: .public)")
             }

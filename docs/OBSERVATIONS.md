@@ -81,3 +81,32 @@ a short title; a signal set the item's length to 5,000 points or back to its tit
   second process started at that position plus 0.5 landed immediately left of the
   dragged item both times, and hid exactly the icons to its left once widened. The first
   process never added its item again.
+
+## Allow in the Menu Bar
+
+Observed on 2026-12-02 on macOS 26.7.4 (25G424), on the same Mac, with a probe program
+whose one status item logged its `isVisible`, its key-value observations of `isVisible`
+and its own window's frame every second, and with icecap running, while each was turned
+off and on again under Allow in the Menu Bar in the Menu Bar settings.
+
+- The list names an application started from a shell after the process that started it;
+  started through Launch Services, the probe had a row of its own, named by its bundle
+  identifier. icecap and its helper share one row, `icecap`.
+- Turning an application off neither cleared `isVisible` nor sent a key-value
+  observation of it, in either direction. The item's own window stayed visible.
+- Control Center removed every status window of the turned-off application, on every
+  display. The item's own window was left 22 points tall at the top of a display, where
+  menu bars are 30 points tall on the external displays and 33 on the built-in one. An
+  item that had been pushed off the display was parked with its right edge on that
+  display's left edge; an item on the display kept its place.
+- The Accessibility API still listed the parked item, with the same role, subrole,
+  actions and enabled state as a drawn one. Its frame was centered 11 points below the
+  display's top, while the icons of the menu bar, 22, 24 or 26 points tall, all shared a
+  center half the menu bar's height below it.
+- The parked item stayed where it was parked when the active menu bar moved to another
+  display.
+- Turning icecap off parked both the chevron and the spacer: the hidden icons returned to
+  the menu bar. Turned on again, both were drawn in their places and the spacer hid the
+  group again.
+- An item pushed off the display while turned on kept a Control Center window, marked as
+  not on screen, with exactly the frame of the item's own window.

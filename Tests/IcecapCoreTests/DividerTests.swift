@@ -58,6 +58,30 @@ private func item(_ processIdentifier: Int32, _ bundle: String?, x: CGFloat, wid
         #expect(group.isEmpty)
     }
 
+    /// Measured on a 1920-point display left of the built-in one, its top at -98, while
+    /// Allow Probe was turned off under Allow in the Menu Bar.
+    @Test func iconsOfAnApplicationTurnedOffInTheMenuBarAreNotInTheGroup() {
+        let divider = CGRect(x: -493, y: -95, width: 29, height: 24)
+        func icon(_ processIdentifier: Int32, _ frame: CGRect) -> MenuBarItem {
+            MenuBarItem(
+                processIdentifier: processIdentifier,
+                bundleIdentifier: nil,
+                applicationName: "Application \(processIdentifier)",
+                accessibilityDescription: nil,
+                index: 0,
+                frame: frame
+            )
+        }
+        let parked = icon(30, CGRect(x: -1996, y: -99, width: 77, height: 24))
+        let shown = [
+            icon(31, CGRect(x: -859, y: -95, width: 24, height: 24)),
+            icon(32, CGRect(x: -535, y: -96, width: 42, height: 26)),
+            icon(33, CGRect(x: -457 - 100, y: -94, width: 22, height: 22)),
+        ]
+        let group = Divider.groupItems([parked] + shown, dividerFrame: divider, excludingProcesses: [1])
+        #expect(group.map(\.processIdentifier) == [31, 33, 32])
+    }
+
     @Test func groupIsOrderedLeftToRight() {
         let divider = CGRect(x: 973, y: 0, width: 38, height: 33)
         let group = Divider.groupItems(others.reversed(), dividerFrame: divider, excludingProcesses: [1])
@@ -233,5 +257,27 @@ private func item(_ processIdentifier: Int32, _ bundle: String?, x: CGFloat, wid
 
     @Test func anEmptyGroupIsOffTheDisplay() {
         #expect(Divider.hiddenGroupPosition([], dividerFrame: divider, displays: displays) == .offDisplay)
+    }
+}
+
+/// Window frames measured under macOS 26 on a 1920-point display whose top lies at -98.
+@Suite struct DrawnStatusItemTests {
+    let statusWindows = [
+        CGRect(x: -941, y: -98, width: 75, height: 30),
+        CGRect(x: -866, y: -98, width: 38, height: 30),
+        CGRect(x: 2491, y: -40, width: 75, height: 30),
+    ]
+
+    @Test func anItemWhoseWindowControlCenterDrawsIsDrawn() {
+        let window = CGRect(x: -941, y: -98, width: 75, height: 30)
+        #expect(Divider.isDrawn(windowFrame: window, statusWindowFrames: statusWindows))
+    }
+
+    @Test func anItemTurnedOffInTheMenuBarIsNotDrawn() {
+        // Turned off, the item's own window is parked 22 points tall at the display's top.
+        let parked = CGRect(x: -1995, y: -98, width: 75, height: 22)
+        #expect(!Divider.isDrawn(windowFrame: parked, statusWindowFrames: statusWindows))
+        let parkedInPlace = CGRect(x: -941, y: -98, width: 75, height: 22)
+        #expect(!Divider.isDrawn(windowFrame: parkedInPlace, statusWindowFrames: statusWindows))
     }
 }

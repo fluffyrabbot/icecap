@@ -21,6 +21,8 @@ public enum Divider {
 
     /// The icons that belong to the group: those laid out on the divider's row whose
     /// right edge lies at or left of the divider's left edge, ordered left to right.
+    /// Icons the system has parked, as those of applications turned off under Allow in the
+    /// Menu Bar, lie on no row; see `isOnSameRow`.
     public static func groupItems(
         _ items: [MenuBarItem],
         dividerFrame: CGRect,
@@ -160,7 +162,33 @@ public enum Divider {
         return onDisplayCount == laidOut.count ? .onDisplay : .straddling
     }
 
+    /// How far, in points, an icon's vertical center may lie from the divider's while the
+    /// icon still counts as on the divider's row.
+    public static let rowTolerance: CGFloat = 1.5
+
+    /// Whether an icon lies on the divider's row. The menu bar centers every icon
+    /// vertically, whatever its height, so the icons of one row share a center. The system
+    /// parks the icon of an application turned off under Allow in the Menu Bar in a window
+    /// 22 points tall at the top of a display, whose center lies at least 4 points above
+    /// that of a menu bar 30 or more points tall.
     static func isOnSameRow(_ frame: CGRect, _ dividerFrame: CGRect) -> Bool {
-        abs(frame.midY - dividerFrame.midY) < max(dividerFrame.height, 12)
+        abs(frame.midY - dividerFrame.midY) <= rowTolerance
+    }
+
+    /// Whether the window server holds a status window at `windowFrame`, the frame of a
+    /// status item's own window in global coordinates with a top-left origin.
+    ///
+    /// On macOS 26 Control Center draws each status item in windows of its own, one per
+    /// display, which the item's own window follows. While the item's application is
+    /// turned off under Allow in the Menu Bar, Control Center draws nothing for it and the
+    /// item's window is parked with a height that matches no status window, though the
+    /// item still reports itself visible.
+    public static func isDrawn(windowFrame: CGRect, statusWindowFrames: [CGRect]) -> Bool {
+        statusWindowFrames.contains { frame in
+            abs(frame.minX - windowFrame.minX) <= 1
+                && abs(frame.minY - windowFrame.minY) <= 1
+                && abs(frame.width - windowFrame.width) <= 1
+                && abs(frame.height - windowFrame.height) <= 1
+        }
     }
 }
