@@ -44,7 +44,8 @@ move itself to the Applications folder, replacing any older copy there.
 
 On first launch macOS asks for the Accessibility permission, which icecap needs to list
 the hidden icons and open their menus. It needs no Screen Recording permission. Until the
-permission is granted, nothing is hidden. Once it is granted, icecap places its chevron
+permission is granted, and whenever it is withdrawn, nothing is hidden; icecap checks it
+every two seconds. Once it is granted, icecap places its chevron
 just left of the system's icons, so every other application's icon starts in the group,
 and shows the group beside a note on how to ⌘-drag icons out of it.
 
@@ -59,11 +60,12 @@ can be removed with `tccutil reset Accessibility io.github.fluffyrabbot.icecap`.
 | Click the chevron | Shows the group in the menu bar if it fits beside the front application's menus and any camera housing, and hides it again once the pointer has been out of the menu bar for a second with no menu open. Otherwise lists the hidden icons: pick one to show the group, open that icon's menu, and hide the group again once the menu closes. Click again to hide the group at once. |
 | ⌥-click the chevron, or press ⌃⌥⌘Space in any application | Lists the hidden icons, whether or not the group fits. Press the shortcut again to close the list. |
 | Type in the list | Narrows it to the icons whose names match. ↑ and ↓ move the selection, Return opens the selected icon's menu, Escape clears the filter and then closes the list. |
-| Right-click the chevron | Try hiding icons again, when the spacer could not be placed; always show the group where it fits, list hidden icons, arrange icons, choose the keyboard shortcut (⌃⌥⌘Space, ⌃⌥⌘H, ⌃⌥⌘M or none), open at login, Accessibility settings, about icecap, check for updates, quit. |
+| Right-click the chevron | Try hiding icons again, when icecap could not hide them; always show the group where it fits, list hidden icons, arrange icons, choose the keyboard shortcut (⌃⌥⌘Space, ⌃⌥⌘H, ⌃⌥⌘M or none), open at login, Accessibility settings, about icecap, check for updates, quit. |
 | Show the group, then ⌘-drag an icon across the chevron | Moves the icon into or out of the group. |
 | Choose Arrange Icons… | Shows the group beside a note on how to arrange it, until Done or the chevron is clicked. The note also opens by itself when icecap first places the chevron. |
 | Choose Always Show Where It Fits | Keeps the group shown whenever it fits, and hides it where it does not, until the item is chosen again or the chevron is clicked while the group is shown. |
 | ⌘-drag the chevron | Moves the group's boundary. The spacer follows within a second. |
+| Open icecap again while it runs, from the Finder or Spotlight | Shows the right-click menu at the chevron. If macOS has taken the chevron out of the menu bar, icecap puts it back, or, where icecap is turned off under Allow in the Menu Bar in the Menu Bar settings, says so and offers those settings. |
 
 ## How it works
 
@@ -81,9 +83,19 @@ its item has settled. When the divider is ⌘-dragged, icecap ends the helper an
 another at the new position once the last has exited: macOS does not reliably place a
 status item added again within a process that has seen a drag, but places one from a new
 process correctly (see [docs/OBSERVATIONS.md](docs/OBSERVATIONS.md)). A helper that
-exits unexpectedly, does not answer `placed` within five seconds, or widens its spacer
-and pushes the chevron off the display has failed, and icecap starts another. The helper
-ends when its input closes, so it ends with icecap however icecap ends.
+exits unexpectedly, does not answer `placed` within five seconds, pushes the chevron off
+the display, or widens its spacer and still leaves the group on the chevron's display
+about three seconds later has failed, and icecap starts another. icecap starts the helper
+from wherever its bundle lies now, so a copy moved while it runs keeps working; if the
+helper cannot be started at all, icecap gives up at once. The helper ends when its input
+closes, so it ends with icecap however icecap ends.
+
+icecap hides the group only while what it hides can be shown again: while it holds the
+Accessibility permission, and while its chevron is in the menu bar. macOS takes a status
+item out of the menu bar when its application is turned off under Allow in the Menu Bar;
+icecap watches its chevron's `isVisible` and shows the group when that happens. Only one
+copy of icecap runs at a time: a copy that starts asks any other to quit, since two would
+share one divider position and push each other's icons.
 
 icecap pre-measures the hidden group and the active status area boundary in the
 background — refreshing on application, display, Space, wake, and arrangement changes,
@@ -142,6 +154,8 @@ Install Update….
   dragging the chevron also tries again. icecap notices a drag by the change in the
   chevron's recorded position, which macOS may also rewrite when other icons are dragged,
   so arranging other icons may restart the helper once.
+- Allow in the Menu Bar lists the helper as `icecap-spacer`. Turned off there, it can no
+  longer hide anything: its helpers fail, and icecap leaves the group shown and says so.
 - The Accessibility API reports icon positions for the display whose menu bar is active.
 
 ## Development
@@ -160,10 +174,13 @@ hoc signature would lose it on every build. It copies `Sparkle.framework`, which
 Package Manager fetches, into the bundle's `Frameworks` and signs Sparkle's nested code
 before the bundle.
 
-icecap writes its log under the subsystem `com.memorysynchub.icecap`:
+icecap writes its log under the subsystem `com.memorysynchub.icecap`. The spacer's
+lifecycle, each hide and show, and changes to the permission and to the chevron's place in
+the menu bar are kept for days; measurements and peeks are kept only briefly, and appear
+with `--info`:
 
 ```bash
-/usr/bin/log show --last 10m --info --predicate 'subsystem == "com.memorysynchub.icecap"'
+/usr/bin/log show --last 1d --predicate 'subsystem == "com.memorysynchub.icecap"'
 ```
 
 ## Release

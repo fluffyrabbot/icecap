@@ -35,13 +35,18 @@ public struct GroupVisibility: Equatable, Sendable {
     /// Whether icecap holds the Accessibility permission. Without it nothing hidden could
     /// be listed or opened, so the group is never hidden.
     public var isPermitted: Bool
+    /// Whether the divider is in the menu bar, where it can be clicked. The system removes
+    /// it when icecap is turned off in the menu bar settings; a group hidden then could
+    /// be reached by nothing in the menu bar, so it is never hidden.
+    public var isDividerVisible: Bool
     /// The activity under way, if any.
     public private(set) var current: Ticket?
     private var lastNumber: UInt64 = 0
 
-    public init(alwaysShowsWhereItFits: Bool, isPermitted: Bool) {
+    public init(alwaysShowsWhereItFits: Bool, isPermitted: Bool, isDividerVisible: Bool) {
         self.alwaysShowsWhereItFits = alwaysShowsWhereItFits
         self.isPermitted = isPermitted
+        self.isDividerVisible = isDividerVisible
     }
 
     public var activity: Activity? { current?.activity }
@@ -53,8 +58,9 @@ public struct GroupVisibility: Equatable, Sendable {
     /// Whether the group is shown, by an activity or by the person's choice.
     public var isShown: Bool { current != nil || isShownWhereItFits }
 
-    /// Whether the spacer should hide the group.
-    public var isHidden: Bool { isPermitted && !isShown }
+    /// Whether the spacer should hide the group: only while what is hidden can be shown
+    /// again, and nothing shows it.
+    public var isHidden: Bool { isPermitted && isDividerVisible && !isShown }
 
     /// Begins the activity, ending the one under way.
     public mutating func begin(_ activity: Activity) -> Ticket {

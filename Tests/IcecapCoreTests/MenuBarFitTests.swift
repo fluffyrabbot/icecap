@@ -27,6 +27,8 @@ private func hiddenItem(
     let externalDisplay: CGDirectDisplayID = 2
     let frontPID: Int32 = 42
     let generation: SpacerLifecycle.Generation = 1
+    /// The divider on the external display, in global coordinates with a top-left origin.
+    let hiddenDividerFrame = CGRect(x: 2896, y: 0, width: 28, height: 30)
 
     private func warmFit(
         width: CGFloat = 120,
@@ -41,8 +43,8 @@ private func hiddenItem(
             hiddenItem(10, x: -4500, width: 32),
             hiddenItem(11, x: -4500 + width - 32, width: 32),
         ]
-        let recorded = fit.recordHiddenGroup(group, displays: displays, spacerGeneration: generation, at: time)
-        #expect(recorded)
+        let recorded = fit.recordHiddenGroup(group, dividerFrame: hiddenDividerFrame, displays: displays, spacerGeneration: generation, at: time)
+        #expect(recorded == .offDisplay)
         fit.recordBoundary(
             displayIdentifier: display,
             frontApplicationProcessIdentifier: frontPID,
@@ -114,8 +116,8 @@ private func hiddenItem(
 
     @Test func confirmedEmptyHiddenGroupOpensPanelEvenWithoutBoundary() {
         var fit = MenuBarFit()
-        let recorded = fit.recordHiddenGroup([], displays: displays, spacerGeneration: generation, at: 100)
-        #expect(recorded)
+        let recorded = fit.recordHiddenGroup([], dividerFrame: hiddenDividerFrame, displays: displays, spacerGeneration: generation, at: 100)
+        #expect(recorded == .offDisplay)
         let context = MenuBarFit.Context(
             displayIdentifier: externalDisplay,
             frontApplicationProcessIdentifier: 999,
@@ -141,13 +143,13 @@ private func hiddenItem(
             hiddenItem(11, x: 2855, width: 38),
         ]
 
-        let recorded = fit.recordHiddenGroup(midMoveGroup, displays: displays, spacerGeneration: generation, at: 105)
-        #expect(!recorded)
+        let recorded = fit.recordHiddenGroup(midMoveGroup, dividerFrame: hiddenDividerFrame, displays: displays, spacerGeneration: generation, at: 105)
+        #expect(recorded == .straddling)
         #expect(fit.inventory?.width == 120)
 
         var coldFit = MenuBarFit()
-        let coldRecorded = coldFit.recordHiddenGroup(midMoveGroup, displays: displays, spacerGeneration: generation, at: 105)
-        #expect(!coldRecorded)
+        let coldRecorded = coldFit.recordHiddenGroup(midMoveGroup, dividerFrame: hiddenDividerFrame, displays: displays, spacerGeneration: generation, at: 105)
+        #expect(coldRecorded == .straddling)
         let context = MenuBarFit.Context(
             displayIdentifier: externalDisplay,
             frontApplicationProcessIdentifier: frontPID,
@@ -168,8 +170,8 @@ private func hiddenItem(
     @Test func emptyDisplayListRejectsHiddenMeasurement() {
         var fit = MenuBarFit()
         let group = [hiddenItem(10, x: 900, width: 32)]
-        let recorded = fit.recordHiddenGroup(group, displays: [], spacerGeneration: generation, at: 100)
-        #expect(!recorded)
+        let recorded = fit.recordHiddenGroup(group, dividerFrame: hiddenDividerFrame, displays: [], spacerGeneration: generation, at: 100)
+        #expect(recorded == .unknown)
         #expect(fit.inventory == nil)
     }
 
@@ -210,8 +212,8 @@ private func hiddenItem(
             spacerGeneration: generation + 1
         ), at: 110) == nil)
 
-        let emptyRecorded = fit.recordHiddenGroup([], displays: displays, spacerGeneration: generation, at: 200)
-        #expect(emptyRecorded)
+        let emptyRecorded = fit.recordHiddenGroup([], dividerFrame: hiddenDividerFrame, displays: displays, spacerGeneration: generation, at: 200)
+        #expect(emptyRecorded == .offDisplay)
         #expect(fit.cachedGroupItems(for: context, at: 205) == [])
 
         fit.invalidateInventory()

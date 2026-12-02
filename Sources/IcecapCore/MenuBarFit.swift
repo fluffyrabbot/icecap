@@ -203,18 +203,19 @@ public struct MenuBarFit: Equatable, Sendable {
         }
     }
 
-    /// Records the hidden group's items, width, and owning processes, rejecting samples
-    /// captured while the menu bar is still moving icons off-screen.
+    /// Records the hidden group's items, width, and owning processes once every icon lies
+    /// off the divider's display, and returns where the icons lay. A sample captured while
+    /// the menu bar is still moving icons off the display is not recorded.
     @discardableResult
     public mutating func recordHiddenGroup(
         _ group: [MenuBarItem],
+        dividerFrame: CGRect,
         displays: [CGRect],
         spacerGeneration: SpacerLifecycle.Generation,
         at time: TimeInterval
-    ) -> Bool {
-        guard !displays.isEmpty, Divider.isGroupPushedOff(group, displays: displays) else {
-            return false
-        }
+    ) -> Divider.HiddenGroupPosition {
+        let position = Divider.hiddenGroupPosition(group, dividerFrame: dividerFrame, displays: displays)
+        guard position == .offDisplay else { return position }
         inventory = Inventory(
             items: group,
             width: Divider.groupWidth(group),
@@ -222,7 +223,7 @@ public struct MenuBarFit: Equatable, Sendable {
             spacerGeneration: spacerGeneration,
             measuredAt: time
         )
-        return true
+        return position
     }
 
     /// Updates an existing inventory for the same spacer generation while the group is shown,

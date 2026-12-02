@@ -3,17 +3,24 @@ import Testing
 
 @Suite struct GroupVisibilityTests {
     @Test func hiddenWithNoActivityAndNoChoiceToShow() {
-        let visibility = GroupVisibility(alwaysShowsWhereItFits: false, isPermitted: true)
+        let visibility = GroupVisibility(alwaysShowsWhereItFits: false, isPermitted: true, isDividerVisible: true)
         #expect(visibility.isHidden)
     }
 
     @Test func neverHiddenWithoutThePermission() {
-        let visibility = GroupVisibility(alwaysShowsWhereItFits: false, isPermitted: false)
+        let visibility = GroupVisibility(alwaysShowsWhereItFits: false, isPermitted: false, isDividerVisible: true)
         #expect(!visibility.isHidden)
     }
 
+    @Test func neverHiddenWhileTheDividerIsOutOfTheMenuBar() {
+        var visibility = GroupVisibility(alwaysShowsWhereItFits: false, isPermitted: true, isDividerVisible: false)
+        #expect(!visibility.isHidden)
+        visibility.isDividerVisible = true
+        #expect(visibility.isHidden)
+    }
+
     @Test func shownWhereItFitsOnlyWhileItFits() {
-        var visibility = GroupVisibility(alwaysShowsWhereItFits: true, isPermitted: true)
+        var visibility = GroupVisibility(alwaysShowsWhereItFits: true, isPermitted: true, isDividerVisible: true)
         #expect(visibility.isHidden)
         visibility.fits = true
         #expect(visibility.isShownWhereItFits)
@@ -23,7 +30,7 @@ import Testing
     }
 
     @Test func turningTheChoiceOffForgetsTheFit() {
-        var visibility = GroupVisibility(alwaysShowsWhereItFits: true, isPermitted: true)
+        var visibility = GroupVisibility(alwaysShowsWhereItFits: true, isPermitted: true, isDividerVisible: true)
         visibility.fits = true
         visibility.alwaysShowsWhereItFits = false
         #expect(!visibility.fits)
@@ -32,7 +39,7 @@ import Testing
     }
 
     @Test func anActivityShowsTheGroupUntilItEnds() {
-        var visibility = GroupVisibility(alwaysShowsWhereItFits: false, isPermitted: true)
+        var visibility = GroupVisibility(alwaysShowsWhereItFits: false, isPermitted: true, isDividerVisible: true)
         let ticket = visibility.begin(.peeking)
         #expect(!visibility.isHidden)
         do { let ended = visibility.end(ticket); #expect(ended) }
@@ -40,7 +47,7 @@ import Testing
     }
 
     @Test func aSupersededActivityCannotEndItsSuccessor() {
-        var visibility = GroupVisibility(alwaysShowsWhereItFits: false, isPermitted: true)
+        var visibility = GroupVisibility(alwaysShowsWhereItFits: false, isPermitted: true, isDividerVisible: true)
         let peek = visibility.begin(.peeking)
         let press = visibility.begin(.pressing)
         #expect(!visibility.isCurrent(peek))
@@ -52,7 +59,7 @@ import Testing
     }
 
     @Test func aRepeatedActivityGetsANewTicket() {
-        var visibility = GroupVisibility(alwaysShowsWhereItFits: false, isPermitted: true)
+        var visibility = GroupVisibility(alwaysShowsWhereItFits: false, isPermitted: true, isDividerVisible: true)
         let first = visibility.begin(.peeking)
         let second = visibility.begin(.peeking)
         #expect(first != second)
@@ -61,7 +68,7 @@ import Testing
     }
 
     @Test func endingAnActivityLeavesTheChoiceToShowWhereItFits() {
-        var visibility = GroupVisibility(alwaysShowsWhereItFits: true, isPermitted: true)
+        var visibility = GroupVisibility(alwaysShowsWhereItFits: true, isPermitted: true, isDividerVisible: true)
         visibility.fits = true
         let press = visibility.begin(.pressing)
         visibility.end(press)
@@ -69,7 +76,7 @@ import Testing
     }
 
     @Test func endActivityEndsWhateverIsUnderWay() {
-        var visibility = GroupVisibility(alwaysShowsWhereItFits: false, isPermitted: true)
+        var visibility = GroupVisibility(alwaysShowsWhereItFits: false, isPermitted: true, isDividerVisible: true)
         let arranging = visibility.begin(.arranging)
         visibility.endActivity()
         #expect(visibility.activity == nil)

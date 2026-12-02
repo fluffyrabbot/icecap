@@ -89,7 +89,12 @@ final class DividerController: NSObject {
     private var boundaryTimerInterval: TimeInterval = 0
     private var inventoryTimer: Timer?
     private var environmentObservers: [(NotificationCenter, NSObjectProtocol)] = []
-    private var trustTimer: Timer?
+    /// Whether icecap holds the Accessibility permission, checked for as long as it runs.
+    private let permission = AccessibilityPermission()
+    /// Where icecap's bundle, which holds the spacer's helper, lies now.
+    private let bundleLocation = BundleLocation()
+    /// Watches whether the system keeps the divider in the menu bar.
+    private var dividerVisibilityObservation: NSKeyValueObservation?
     /// The listing of the group's icons under way for the panel, which a second request
     /// to toggle the panel cancels.
     private var panelOpenTask: Task<Void, Never>?
@@ -109,7 +114,8 @@ final class DividerController: NSObject {
     override init() {
         visibility = GroupVisibility(
             alwaysShowsWhereItFits: UserDefaults.standard.bool(forKey: Self.alwaysShowsGroupWhereItFitsKey),
-            isPermitted: AccessibilityClient.isTrusted
+            isPermitted: AccessibilityClient.isTrusted,
+            isDividerVisible: false
         )
         super.init()
         panel.onChoose = { [weak self] entry in self?.press(entry) }
@@ -125,7 +131,39 @@ final class DividerController: NSObject {
         await seedDividerPositionIfPossible()
         installDivider()
         registerPanelShortcut()
-        if !AccessibilityClient.isTrusted { watchForTrust() }
+        permission.onChange = { [weak self] granted in self?.permissionChanged(granted) }
+        permission.startWatching()
+    }
+
+    /// icecap was opened again while running, as from the Finder or Spotlight: the one way
+    /// to reach it when its chevron is out of the menu bar. Shows the context menu at the
+    /// chevron, returning the chevron to the menu bar first if the system removed it.
+    func reopen() {
+        Self.log.notice("opened again while running")
+        guard let item = dividerItem else { return }
+        guard !item.isVisible else {
+            showContextMenuWhenActive()
+            return
+        }
+        item.isVisible = true
+        Task { [weak self] in
+            // The system turns a status item it does not allow straight back off.
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, let item = self.dividerItem else { return }
+            if item.isVisible {
+                self.showContextMenuWhenActive()
+            } else {
+                self.explainDividerNotAllowed()
+            }
+        }
+    }
+
+    /// Shows the context menu without a click on the chevron. Opened from the Finder or
+    /// Spotlight, icecap is not yet active and the menu would not track, so it is shown
+    /// once icecap is active and the reopening has been handled.
+    private func showContextMenuWhenActive() {
+        NSApp.activate()
+        DispatchQueue.main.async { [weak self] in self?.showContextMenu() }
     }
 
     // MARK: Divider and spacer
@@ -138,10 +176,12 @@ final class DividerController: NSObject {
             button.target = self
             button.action = #selector(dividerClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.setAccessibilityLabel("icecap")
             button.imagePosition = .imageOnly
         }
-        updateChevron()
+        dividerVisibilityObservation = item.observe(\.isVisible) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.dividerVisibilityChanged() }
+        }
+        applyVisibility()
         // The system records a new preferred position in this application's defaults
         // when the divider is dragged with ⌘. Status item windows on macOS 26 post no
         // move notifications, so the defaults are watched instead.
@@ -186,6 +226,7 @@ final class DividerController: NSObject {
                 do {
                     spacerProcesses[generation] = try SpacerProcess(
                         preferredPosition: position,
+                        bundleURL: bundleLocation.current(),
                         onReport: { [weak self] report in
                             switch report {
                             case .placed: self?.handle(.placed(generation))
@@ -193,14 +234,14 @@ final class DividerController: NSObject {
                         },
                         onExit: { [weak self] status in self?.spacerExited(generation, status: status) }
                     )
-                    Self.log.info("spacer \(generation) started at preferred position \(position)")
+                    Self.log.notice("spacer \(generation) started at preferred position \(position)")
                     Task { [weak self] in
                         try? await Task.sleep(for: SpacerLifecycle.placementTimeLimit)
                         self?.handle(.placementTimedOut(generation))
                     }
                 } catch {
                     Self.log.error("\(error.localizedDescription, privacy: .public)")
-                    effects += spacerLifecycle.handle(.exited(generation), at: time)
+                    effects += spacerLifecycle.handle(.launchFailed(generation), at: time)
                 }
             case .stop(let generation):
                 spacerProcesses[generation]?.end()
@@ -215,9 +256,14 @@ final class DividerController: NSObject {
             lastAppliedCommand = nil
             invalidateAllFit()
         }
-        Self.log.info("spacer \(String(describing: event), privacy: .public): \(String(describing: phase), privacy: .public)")
-        if spacerLifecycle.isFailed {
-            Self.log.error("the spacer could not be placed after \(SpacerLifecycle.failureLimit) tries; the group stays shown")
+        Self.log.notice("spacer \(String(describing: event), privacy: .public): \(String(describing: phase), privacy: .public)")
+        switch spacerLifecycle.failure {
+        case .repeated:
+            Self.log.error("the spacer failed \(SpacerLifecycle.failureLimit) times; no icons are hidden until it is tried again")
+        case .launch:
+            Self.log.error("the spacer's helper could not be launched; no icons are hidden until it is tried again")
+        case nil:
+            break
         }
         applyVisibility()
         updateRefreshTimers()
@@ -226,7 +272,7 @@ final class DividerController: NSObject {
 
     private func spacerExited(_ generation: SpacerLifecycle.Generation, status: Int32) {
         spacerProcesses[generation] = nil
-        Self.log.info("spacer \(generation) exited with status \(status)")
+        Self.log.notice("spacer \(generation) exited with status \(status)")
         handle(.exited(generation))
     }
 
@@ -267,9 +313,10 @@ final class DividerController: NSObject {
     /// Widens or shrinks the placed spacer as the group should be hidden or shown, and
     /// checks, once it has widened, that it left the divider on a display.
     private func applyVisibility() {
-        visibility.isPermitted = AccessibilityClient.isTrusted
+        visibility.isPermitted = permission.isGranted
+        visibility.isDividerVisible = dividerItem?.isVisible ?? false
         updateChevron()
-        if !visibility.isPermitted {
+        if !visibility.isPermitted || !visibility.isDividerVisible {
             cancelPendingClick()
             pushedOffCheckTask?.cancel()
             pushedOffCheckTask = nil
@@ -281,6 +328,7 @@ final class DividerController: NSObject {
         let commandChanged = lastAppliedCommand?.generation != generation || lastAppliedCommand?.command != desiredCommand
         guard commandChanged else { return }
         guard spacer.send(desiredCommand) else { return }
+        Self.log.notice("spacer \(generation): \(desiredCommand.rawValue, privacy: .public)")
         lastAppliedCommand = (generation, desiredCommand)
         pushedOffCheckTask?.cancel()
         pushedOffCheckTask = nil
@@ -316,8 +364,79 @@ final class DividerController: NSObject {
         let image = updater.isUpdateWaiting ? Self.markedForUpdate(chevron) : chevron
         image.isTemplate = true
         dividerItem?.button?.image = image
-        dividerItem?.button?.setAccessibilityLabel(updater.isUpdateWaiting ? "icecap, update available" : "icecap")
+        let state = if spacerLifecycle.isFailed {
+            "cannot hide icons"
+        } else if !visibility.isPermitted {
+            "needs the Accessibility permission"
+        } else if isGroupHidden {
+            "icons hidden"
+        } else {
+            "icons shown"
+        }
+        let label = "icecap, " + state + (updater.isUpdateWaiting ? ", update available" : "")
+        dividerItem?.button?.setAccessibilityLabel(label)
     }
+
+    /// The system added the divider to the menu bar or removed it from there, as it does
+    /// when icecap is turned on or off in the menu bar settings.
+    private func dividerVisibilityChanged() {
+        let isVisible = dividerItem?.isVisible ?? false
+        guard isVisible != visibility.isDividerVisible else { return }
+        if isVisible {
+            Self.log.notice("the chevron is in the menu bar again")
+        } else {
+            Self.log.error("the system removed the chevron from the menu bar; no icons are hidden until it returns")
+            closePanel()
+        }
+        applyVisibility()
+        updateRefreshTimers()
+        if isVisible { scheduleRefresh([.boundary, .inventory]) }
+    }
+
+    /// The Accessibility permission was granted or withdrawn.
+    private func permissionChanged(_ granted: Bool) {
+        if granted, !defaults.bool(forKey: Self.positionSeededKey) {
+            // Granted for the first time: start again, to place the divider as on a first
+            // launch with the permission.
+            defaults.removeObject(forKey: Self.preferredPositionKey(Self.dividerAutosaveName))
+            Self.log.notice("starting again to place the divider")
+            do {
+                try Relaunch.scheduleOpen(bundlePath: bundleLocation.current().path)
+                NSApp.terminate(nil)
+            } catch {
+                Self.log.error("could not start again: \(error.localizedDescription, privacy: .public)")
+            }
+            return
+        }
+        if !granted { closePanel() }
+        applyVisibility()
+        updateRefreshTimers()
+        if granted { scheduleRefresh([.boundary, .inventory]) }
+    }
+
+    /// Tells the person that the system keeps the divider out of the menu bar, and offers
+    /// the settings that return it.
+    private func explainDividerNotAllowed() {
+        Self.log.error("the chevron could not be returned to the menu bar; icecap is turned off in the menu bar settings")
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "icecap is turned off in the menu bar"
+        alert.informativeText = "Turn icecap on under Allow in the Menu Bar in the Menu Bar settings. Until then, icecap hides no icons."
+        alert.addButton(withTitle: "Open Menu Bar Settings")
+        alert.addButton(withTitle: "Quit icecap")
+        let cancel = alert.addButton(withTitle: "Cancel")
+        cancel.keyEquivalent = "\u{1b}"
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            NSWorkspace.shared.open(Self.menuBarSettingsURL)
+        case .alertSecondButtonReturn:
+            NSApp.terminate(nil)
+        default:
+            break
+        }
+    }
+
+    static let menuBarSettingsURL = URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!
 
     /// The chevron with a dot at its upper right, which marks an update waiting to be shown.
     private static func markedForUpdate(_ chevron: NSImage) -> NSImage {
@@ -453,7 +572,7 @@ final class DividerController: NSObject {
         let now = ProcessInfo.processInfo.systemUptime
         let context = currentClickContext()
         let plan = fit.primaryClickPlan(
-            isPermitted: AccessibilityClient.isTrusted,
+            isPermitted: permission.isGranted,
             isPanelOpen: panel.isVisible || panelOpenTask != nil,
             hasPendingClick: pendingClickTracker.isPending,
             activity: visibility.activity,
@@ -515,7 +634,7 @@ final class DividerController: NSObject {
             self.pendingClickTask = nil
             guard
                 self.pendingClickTracker.consume(token),
-                AccessibilityClient.isTrusted,
+                permission.isGranted,
                 self.visibility.activity == nil,
                 !self.panel.isVisible,
                 self.panelOpenTask == nil
@@ -582,7 +701,7 @@ final class DividerController: NSObject {
             self.pendingClickTask = nil
             guard
                 self.pendingClickTracker.consume(token),
-                AccessibilityClient.isTrusted,
+                permission.isGranted,
                 self.visibility.activity == nil,
                 !self.panel.isVisible,
                 self.panelOpenTask == nil
@@ -598,6 +717,7 @@ final class DividerController: NSObject {
                 if let generation, self.spacerLifecycle.placedGeneration == generation {
                     self.recordInventoryIfCurrent(
                         group: group,
+                        dividerFrame: dividerFrame,
                         generation: generation,
                         startInventoryRevision: startInventoryRevision,
                         startWasHidden: startWasHidden,
@@ -697,7 +817,7 @@ final class DividerController: NSObject {
     }
 
     private func updateRefreshTimers() {
-        let shouldRunTimers = spacerLifecycle.placedGeneration != nil && AccessibilityClient.isTrusted
+        let shouldRunTimers = spacerLifecycle.placedGeneration != nil && visibility.isPermitted && visibility.isDividerVisible
         guard shouldRunTimers else {
             boundaryTimer?.invalidate()
             boundaryTimer = nil
@@ -801,8 +921,10 @@ final class DividerController: NSObject {
         }
     }
 
-    private func scheduleSettleRetryIfNeeded(for generation: SpacerLifecycle.Generation) {
-        guard settleRetryAttempts < Self.settleRetryLimit else { return }
+    /// Measures the hidden group again shortly, unless it has been measured again
+    /// `settleRetryLimit` times already; returns whether it will be.
+    private func scheduleSettleRetryIfNeeded(for generation: SpacerLifecycle.Generation) -> Bool {
+        guard settleRetryAttempts < Self.settleRetryLimit else { return false }
         settleRetryAttempts += 1
         settleRetryTask?.cancel()
         settleRetryTask = Task { [weak self] in
@@ -815,10 +937,11 @@ final class DividerController: NSObject {
             self.settleRetryTask = nil
             self.scheduleRefresh([.boundary, .inventory])
         }
+        return true
     }
 
     private func scheduleRefresh(_ kinds: RefreshKinds) {
-        guard AccessibilityClient.isTrusted, spacerLifecycle.placedGeneration != nil else { return }
+        guard permission.isGranted, spacerLifecycle.placedGeneration != nil else { return }
         pendingRefreshKinds.formUnion(kinds)
         guard refreshTask == nil else { return }
         refreshTask = Task { [weak self] in
@@ -829,7 +952,7 @@ final class DividerController: NSObject {
     private func drainRefreshQueue() async {
         defer { refreshTask = nil }
         while !pendingRefreshKinds.isEmpty, !Task.isCancelled {
-            guard AccessibilityClient.isTrusted, let generation = spacerLifecycle.placedGeneration else {
+            guard permission.isGranted, let generation = spacerLifecycle.placedGeneration else {
                 pendingRefreshKinds = []
                 return
             }
@@ -864,16 +987,17 @@ final class DividerController: NSObject {
 
         guard
             !Task.isCancelled,
-            AccessibilityClient.isTrusted,
+            permission.isGranted,
             spacerLifecycle.placedGeneration == generation
         else { return }
 
         let now = ProcessInfo.processInfo.systemUptime
         let parsedGroup = group(of: items)
 
-        if needsInventory, let (group, _) = parsedGroup {
+        if needsInventory, let (group, dividerFrame) = parsedGroup {
             recordInventoryIfCurrent(
                 group: group,
+                dividerFrame: dividerFrame,
                 generation: generation,
                 startInventoryRevision: startInventoryRevision,
                 startWasHidden: startWasHidden,
@@ -924,8 +1048,12 @@ final class DividerController: NSObject {
         }
     }
 
+    /// Records the group as measured, if nothing has changed since the measurement began.
+    /// A hidden group still lying on the divider's display once the menu bar has had time
+    /// to lay it out means the spacer pushed nothing, and counts as the helper's failure.
     private func recordInventoryIfCurrent(
         group: [MenuBarItem],
+        dividerFrame: CGRect,
         generation: SpacerLifecycle.Generation,
         startInventoryRevision: UInt64,
         startWasHidden: Bool,
@@ -937,20 +1065,30 @@ final class DividerController: NSObject {
             visibility.isHidden == startWasHidden
         else { return }
         if startWasHidden {
-            if fit.recordHiddenGroup(
+            let position = fit.recordHiddenGroup(
                 group,
+                dividerFrame: dividerFrame,
                 displays: WindowServer.displayBounds(),
                 spacerGeneration: generation,
                 at: now
-            ) {
+            )
+            if position == .offDisplay {
                 settleRetryTask?.cancel()
                 settleRetryTask = nil
                 settleRetryAttempts = 0
                 prewarmApplicationIcons(for: fit.inventory?.processIdentifiers ?? [])
                 Self.log.debug("measured hidden group: \(group.count) icons, width \(Divider.groupWidth(group), privacy: .public)")
-            } else if scheduleRetryOnMidMove {
-                Self.log.info("group not yet pushed off the displays; measuring it again later")
-                scheduleSettleRetryIfNeeded(for: generation)
+                return
+            }
+            guard scheduleRetryOnMidMove else { return }
+            if scheduleSettleRetryIfNeeded(for: generation) {
+                Self.log.info("hidden group \(String(describing: position), privacy: .public); measuring it again later")
+            } else if position == .onDisplay {
+                Self.log.error("the spacer widened, but the hidden group still lies on the display")
+                settleRetryAttempts = 0
+                handle(.groupNotPushedOff(generation))
+            } else {
+                Self.log.notice("the hidden group could not be measured: \(String(describing: position), privacy: .public)")
             }
         } else {
             fit.recordShownGroup(group, spacerGeneration: generation, at: now)
@@ -1041,7 +1179,7 @@ final class DividerController: NSObject {
         panelRefreshTask?.cancel()
         panelRefreshTask = nil
         let targetAnchor = anchor ?? dividerAnchor()
-        guard AccessibilityClient.isTrusted else {
+        guard permission.isGranted else {
             panel.show(state: .needsAccessibility, at: targetAnchor)
             return
         }
@@ -1064,9 +1202,10 @@ final class DividerController: NSObject {
             if let generation,
                spacerLifecycle.placedGeneration == generation,
                startWasHidden,
-               let (group, _) = group(of: items) {
+               let (group, dividerFrame) = group(of: items) {
                 recordInventoryIfCurrent(
                     group: group,
+                    dividerFrame: dividerFrame,
                     generation: generation,
                     startInventoryRevision: startInventoryRevision,
                     startWasHidden: startWasHidden,
@@ -1088,10 +1227,11 @@ final class DividerController: NSObject {
             let items = await AccessibilityClient.items(includeDescriptions: true)
             guard let self, !Task.isCancelled else { return }
             self.panelRefreshTask = nil
-            guard let (group, _) = self.group(of: items) else { return }
+            guard let (group, dividerFrame) = self.group(of: items) else { return }
             if let generation, self.spacerLifecycle.placedGeneration == generation {
                 self.recordInventoryIfCurrent(
                     group: group,
+                    dividerFrame: dividerFrame,
                     generation: generation,
                     startInventoryRevision: startInventoryRevision,
                     startWasHidden: startWasHidden,
@@ -1214,7 +1354,7 @@ final class DividerController: NSObject {
     /// Shows the group and, beside it, how to arrange its icons, until the help closes;
     /// see `panelClosed`.
     private func openArrangementHelp() {
-        guard AccessibilityClient.isTrusted else {
+        guard permission.isGranted else {
             panel.show(state: .needsAccessibility, at: dividerAnchor())
             return
         }
@@ -1316,17 +1456,26 @@ final class DividerController: NSObject {
         closePanel()
         guard let button = dividerItem?.button else { return }
         let menu = NSMenu()
-        if spacerLifecycle.isFailed {
-            let failure = NSMenuItem(
-                title: "The spacer could not be placed, so no icons are hidden.",
-                action: nil,
-                keyEquivalent: ""
-            )
-            failure.isEnabled = false
-            menu.addItem(failure)
+        if let failure = spacerLifecycle.failure {
+            let title = switch failure {
+            case .repeated: "icecap could not hide icons, so all of them are shown."
+            case .launch: "icecap could not start its helper, so all icons are shown. Quit icecap and open it again."
+            }
+            let failureItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            failureItem.isEnabled = false
+            menu.addItem(failureItem)
             let retryItem = NSMenuItem(title: "Try Hiding Icons Again", action: #selector(retrySpacer), keyEquivalent: "")
             retryItem.target = self
             menu.addItem(retryItem)
+            menu.addItem(.separator())
+        } else if !permission.isGranted {
+            let permissionItem = NSMenuItem(
+                title: "icecap needs the Accessibility permission to hide icons.",
+                action: nil,
+                keyEquivalent: ""
+            )
+            permissionItem.isEnabled = false
+            menu.addItem(permissionItem)
             menu.addItem(.separator())
         }
         let alwaysItem = NSMenuItem(
@@ -1371,7 +1520,9 @@ final class DividerController: NSObject {
         menu.addItem(NSMenuItem(title: "Quit icecap", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         let bounds = button.bounds
         let location = NSPoint(x: bounds.minX, y: button.isFlipped ? bounds.maxY + 6 : bounds.minY - 6)
+        let opened = ContinuousClock.now
         menu.popUp(positioning: nil, at: location, in: button)
+        Self.log.debug("context menu closed after \(Self.formattedMilliseconds(opened.duration(to: .now)), privacy: .public) ms")
     }
 
     private func shortcutMenuItem() -> NSMenuItem {
@@ -1489,32 +1640,5 @@ final class DividerController: NSObject {
         defaults.set(Double(position), forKey: key)
         defaults.set(true, forKey: Self.positionSeededKey)
         opensArrangementHelpWhenPlaced = true
-    }
-
-    /// Until the Accessibility permission is granted, checks for it every two seconds;
-    /// once granted, starts icecap again to place the divider as on a first launch.
-    private func watchForTrust() {
-        trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
-            guard AccessibilityClient.isTrusted else { return }
-            timer.invalidate()
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.trustTimer = nil
-                guard !self.defaults.bool(forKey: Self.positionSeededKey) else {
-                    Self.log.info("Accessibility permission granted; hiding the group")
-                    self.applyVisibility()
-                    self.updateRefreshTimers()
-                    return
-                }
-                self.defaults.removeObject(forKey: Self.preferredPositionKey(Self.dividerAutosaveName))
-                Self.log.info("Accessibility permission granted; starting again to place the divider")
-                do {
-                    try Relaunch.scheduleOpen(bundlePath: Bundle.main.bundlePath)
-                    NSApp.terminate(nil)
-                } catch {
-                    Self.log.error("could not start again: \(error.localizedDescription, privacy: .public)")
-                }
-            }
-        }
     }
 }

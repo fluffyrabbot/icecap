@@ -51,6 +51,30 @@ enum AccessibilityClient {
         AXIsProcessTrusted()
     }
 
+    /// Whether the Accessibility API answers this process, off the main actor. The trust
+    /// that `AXIsProcessTrusted` reports can outlast the permission's removal, after which
+    /// every request fails with `kAXErrorAPIDisabled`; a request to the system-wide element
+    /// tells the two apart.
+    nonisolated static func isPermissionEffective() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queryQueue.async {
+                guard AXIsProcessTrusted() else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                let systemWide = AXUIElementCreateSystemWide()
+                setTimeout(systemWide)
+                var application: CFTypeRef?
+                let result = AXUIElementCopyAttributeValue(
+                    systemWide,
+                    kAXFocusedApplicationAttribute as CFString,
+                    &application
+                )
+                continuation.resume(returning: result != .apiDisabled)
+            }
+        }
+    }
+
     /// Asks the system to show its prompt for granting the Accessibility permission.
     static func requestTrust() {
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary

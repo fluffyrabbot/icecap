@@ -123,11 +123,41 @@ public enum Divider {
         return dividerFrame.minX - width - expansionClearance >= statusAreaMinX
     }
 
-    /// Whether every icon of the group lies off every display, as it does once the spacer
-    /// has widened and the menu bar has been laid out again. Until then, some icons have
-    /// moved and others not, and the group measures far wider than it is.
-    public static func isGroupPushedOff(_ group: [MenuBarItem], displays: [CGRect]) -> Bool {
-        group.allSatisfy { item in !displays.contains { $0.intersects(item.frame) } }
+    /// Where the icons of a group that should be hidden lie, relative to the display that
+    /// holds the divider.
+    public enum HiddenGroupPosition: Equatable, Sendable {
+        /// Every icon lies off the divider's display, as once the spacer has widened and
+        /// the menu bar has been laid out again.
+        case offDisplay
+        /// Some icons lie off the divider's display and others on it: the menu bar is still
+        /// moving them, and the group measures far wider than it is.
+        case straddling
+        /// Every icon still lies on the divider's display: the spacer has pushed nothing.
+        case onDisplay
+        /// The divider lies on no display, so its display cannot be told.
+        case unknown
+    }
+
+    /// Where the icons of a group that should be hidden lie. Only the divider's display
+    /// counts: icons pushed off its left edge are not drawn on another display, though
+    /// their frames may fall within one placed to its left.
+    ///
+    /// - Parameters:
+    ///   - group: The group's icons, in global coordinates with a top-left origin.
+    ///   - dividerFrame: The divider's frame, in the same coordinates.
+    ///   - displays: The displays' bounds, in the same coordinates.
+    public static func hiddenGroupPosition(
+        _ group: [MenuBarItem],
+        dividerFrame: CGRect,
+        displays: [CGRect]
+    ) -> HiddenGroupPosition {
+        let center = CGPoint(x: dividerFrame.midX, y: dividerFrame.midY)
+        guard let display = displays.first(where: { $0.contains(center) }) else { return .unknown }
+        // Icons the system has not laid out, for want of room, lie nowhere; the rest decide.
+        let laidOut = group.filter(\.isLaidOut)
+        let onDisplayCount = laidOut.filter { display.intersects($0.frame) }.count
+        if onDisplayCount == 0 { return .offDisplay }
+        return onDisplayCount == laidOut.count ? .onDisplay : .straddling
     }
 
     static func isOnSameRow(_ frame: CGRect, _ dividerFrame: CGRect) -> Bool {

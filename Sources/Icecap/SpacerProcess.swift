@@ -17,9 +17,9 @@ final class SpacerProcess {
 
     static let log = Logger(subsystem: "com.memorysynchub.icecap", category: "spacer")
 
-    /// The helper's executable, inside this application's bundle.
-    static var executableURL: URL {
-        Bundle.main.bundleURL
+    /// The helper's executable, inside the application bundle at `bundleURL`.
+    static func executableURL(inBundleAt bundleURL: URL) -> URL {
+        bundleURL
             .appending(path: "Contents/Helpers/\(SpacerHelper.executableName).app/Contents/MacOS")
             .appending(path: SpacerHelper.executableName)
     }
@@ -35,15 +35,18 @@ final class SpacerProcess {
     /// Starts the helper.
     ///
     /// - Parameters:
+    ///   - bundleURL: Where icecap's application bundle, which holds the helper, lies now.
     ///   - onReport: Called with each report from the helper.
     ///   - onExit: Called once the helper has exited, for whatever reason.
     init(
         preferredPosition: CGFloat,
+        bundleURL: URL,
         onReport: @escaping @MainActor (SpacerHelper.Report) -> Void,
         onExit: @escaping @MainActor (Int32) -> Void
     ) throws {
         self.preferredPosition = preferredPosition
-        process.executableURL = Self.executableURL
+        let executableURL = Self.executableURL(inBundleAt: bundleURL)
+        process.executableURL = executableURL
         process.arguments = [String(Double(preferredPosition))]
         process.standardInput = input
         process.standardOutput = output
@@ -66,7 +69,7 @@ final class SpacerProcess {
             try process.run()
         } catch {
             output.fileHandleForReading.readabilityHandler = nil
-            throw LaunchError(executableURL: Self.executableURL, underlying: error)
+            throw LaunchError(executableURL: executableURL, underlying: error)
         }
     }
 

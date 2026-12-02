@@ -103,7 +103,36 @@ import Testing
         do { let effects = lifecycle.handle(.dividerPushedOff(3), at: 0); #expect(effects == [.stop(3)]) }
         #expect(lifecycle.phase == .stopping(3, next: .fail))
         do { let effects = lifecycle.handle(.exited(3), at: 0); #expect(effects == []) }
-        #expect(lifecycle.isFailed)
+        #expect(lifecycle.failure == .repeated)
+    }
+
+    @Test func aSpacerThatPushesNothingCountsAsAFailure() {
+        // As when the system has turned the spacer off, or placed it far from the divider.
+        var lifecycle = placed()
+        do { let effects = lifecycle.handle(.groupNotPushedOff(1), at: 0); #expect(effects == [.stop(1)]) }
+        do { let effects = lifecycle.handle(.exited(1), at: 0); #expect(effects == [.start(2, position: 300.5)]) }
+        _ = lifecycle.handle(.placed(2), at: 3)
+        _ = lifecycle.handle(.groupNotPushedOff(2), at: 3)
+        _ = lifecycle.handle(.exited(2), at: 3)
+        _ = lifecycle.handle(.placed(3), at: 6)
+        _ = lifecycle.handle(.groupNotPushedOff(3), at: 6)
+        _ = lifecycle.handle(.exited(3), at: 6)
+        #expect(lifecycle.failure == .repeated)
+    }
+
+    @Test func aHelperThatCannotBeLaunchedGivesUpAtOnce() {
+        var lifecycle = SpacerLifecycle()
+        _ = lifecycle.handle(.positionChanged(492.5), at: 0)
+        do { let effects = lifecycle.handle(.launchFailed(1), at: 0); #expect(effects == []) }
+        #expect(lifecycle.failure == .launch)
+        do { let effects = lifecycle.handle(.retry, at: 1); #expect(effects == [.start(2, position: 492.5)]) }
+        #expect(!lifecycle.isFailed)
+    }
+
+    @Test func aLaunchFailureOfAReplacedHelperIsIgnored() {
+        var lifecycle = placed()
+        do { let effects = lifecycle.handle(.launchFailed(1), at: 0); #expect(effects == []) }
+        #expect(lifecycle.placedGeneration == 1)
     }
 
     @Test func crashesReachTheLimitToo() {

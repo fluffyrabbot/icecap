@@ -187,22 +187,51 @@ private func item(_ processIdentifier: Int32, _ bundle: String?, x: CGFloat, wid
     }
 }
 
-@Suite struct GroupPushedOffTests {
-    let displays = [CGRect(x: 0, y: 0, width: 1512, height: 982), CGRect(x: 1512, y: -64, width: 1920, height: 1080)]
+@Suite struct HiddenGroupPositionTests {
+    // This Mac's layout: a display left of the built-in one, which is main, and an
+    // external display right of it, whose menu bar is active.
+    let left = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+    let builtIn = CGRect(x: 0, y: 0, width: 1512, height: 982)
+    let external = CGRect(x: 1512, y: -64, width: 1920, height: 1080)
+    let divider = CGRect(x: 2896, y: 0, width: 28, height: 30)
+    var displays: [CGRect] { [left, builtIn, external] }
 
-    @Test func aGroupWhollyLeftOfEveryDisplayIsPushedOff() {
+    @Test func aGroupWhollyLeftOfTheDividersDisplayIsOffIt() {
         let group = [item(10, "a", x: -2375), item(11, "b", x: -2266)]
-        #expect(Divider.isGroupPushedOff(group, displays: displays))
+        #expect(Divider.hiddenGroupPosition(group, dividerFrame: divider, displays: displays) == .offDisplay)
     }
 
-    @Test func aGroupCaughtMidMoveIsNotPushedOff() {
+    @Test func iconsPushedWithinTheFrameOfADisplayToTheLeftAreOffTheDividersDisplay() {
+        // The spacer pushes icons off the external display's left edge; their frames then
+        // fall within the left display's bounds, where they are not drawn.
+        let group = [item(10, "a", x: -1800), item(11, "b", x: -1700)]
+        #expect(Divider.hiddenGroupPosition(group, dividerFrame: divider, displays: displays) == .offDisplay)
+    }
+
+    @Test func aGroupCaughtMidMoveStraddlesTheDisplay() {
         // Measured on the external display 0.66 s after the spacer widened: one icon had
         // moved off the displays and another had not, giving a width of 5,268 points.
         let group = [item(10, "a", x: -2375), item(11, "b", x: 2855)]
-        #expect(!Divider.isGroupPushedOff(group, displays: displays))
+        #expect(Divider.hiddenGroupPosition(group, dividerFrame: divider, displays: displays) == .straddling)
     }
 
-    @Test func anEmptyGroupIsPushedOff() {
-        #expect(Divider.isGroupPushedOff([], displays: displays))
+    @Test func aGroupTheSpacerDidNotPushLiesOnTheDisplay() {
+        let group = [item(10, "a", x: 2700), item(11, "b", x: 2780)]
+        #expect(Divider.hiddenGroupPosition(group, dividerFrame: divider, displays: displays) == .onDisplay)
+    }
+
+    @Test func iconsNotLaidOutDoNotCountEitherWay() {
+        let group = [item(10, "a", x: 0, width: 0), item(11, "b", x: 2780)]
+        #expect(Divider.hiddenGroupPosition(group, dividerFrame: divider, displays: displays) == .onDisplay)
+    }
+
+    @Test func aDividerOnNoDisplayLeavesThePositionUnknown() {
+        let raised = CGRect(x: 2896, y: -200, width: 28, height: 30)
+        let group = [item(10, "a", x: 2700)]
+        #expect(Divider.hiddenGroupPosition(group, dividerFrame: raised, displays: displays) == .unknown)
+    }
+
+    @Test func anEmptyGroupIsOffTheDisplay() {
+        #expect(Divider.hiddenGroupPosition([], dividerFrame: divider, displays: displays) == .offDisplay)
     }
 }

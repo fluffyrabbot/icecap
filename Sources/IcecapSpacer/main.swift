@@ -18,7 +18,8 @@ guard arguments.count == 2, let preferredPosition = Double(arguments[1]) else {
 // narrow, because one that is already wide when added lands at the far left.
 let defaults = UserDefaults.standard
 defaults.set(preferredPosition, forKey: "NSStatusItem Preferred Position \(SpacerHelper.autosaveName)")
-defaults.removeObject(forKey: "NSStatusItem Visible \(SpacerHelper.autosaveName)")
+// macOS 26 records here an item it was asked to hide; a spacer left hidden would hide nothing.
+defaults.removeObject(forKey: "NSStatusItem VisibleCC \(SpacerHelper.autosaveName)")
 
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)

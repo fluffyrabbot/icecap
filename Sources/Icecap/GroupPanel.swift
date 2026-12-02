@@ -275,9 +275,9 @@ final class GroupPanel: NSObject, NSSearchFieldDelegate {
         searchField = nil
         switch state {
         case .needsAccessibility:
-            stack.addArrangedSubview(note("icecap needs the Accessibility permission to list and open hidden icons."))
+            stack.addArrangedSubview(note("icecap needs the Accessibility permission to hide icons and list them. Until then, no icons are hidden."))
         case .unreadable:
-            stack.addArrangedSubview(note("icecap could not read the chevron's place in the menu bar, so it cannot tell which icons are hidden. Click the chevron again in a moment."))
+            stack.addArrangedSubview(note("icecap could not find the chevron in the menu bar, so it cannot tell which icons are hidden. If this application's menus cover the chevron, switch to one with fewer menus, such as Finder; otherwise, try again in a moment."))
         case .arrangementHelp(let shortcutTitle):
             let listing = shortcutTitle.map { ", or press \($0) to list them" } ?? ""
             for text in [

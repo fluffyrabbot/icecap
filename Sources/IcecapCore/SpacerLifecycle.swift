@@ -10,11 +10,12 @@ import Foundation
 /// about a generation other than the current one is ignored: it concerns a helper that
 /// has already been replaced.
 ///
-/// A helper that exits unexpectedly, is not placed in time, or pushes the divider off
-/// every display has failed. After `failureLimit` failures at one position within
-/// `failureWindow` the lifecycle gives up, leaving the group shown, until the position
-/// changes or a retry is asked for. A new position starts the count afresh, so dragging
-/// the divider never counts against it.
+/// A helper that exits unexpectedly, is not placed in time, pushes the divider off every
+/// display, or widens without pushing the group off has failed. After `failureLimit`
+/// failures at one position within `failureWindow` the lifecycle gives up, leaving the
+/// group shown, until the position changes or a retry is asked for. A new position starts
+/// the count afresh, so dragging the divider never counts against it. A helper that cannot
+/// be launched at all makes it give up at once: another would fail the same way.
 public struct SpacerLifecycle: Equatable, Sendable {
     public typealias Generation = Int
 
@@ -35,8 +36,16 @@ public struct SpacerLifecycle: Equatable, Sendable {
         case placed(Generation)
         /// The helper has been told to end; what follows its exit is `next`.
         case stopping(Generation, next: Next)
-        /// Placing the spacer failed too often; the group stays shown.
-        case failed
+        /// The lifecycle gave up; the group stays shown.
+        case failed(Failure)
+    }
+
+    public enum Failure: Equatable, Sendable {
+        /// Helpers failed `failureLimit` times at one position within `failureWindow`.
+        case repeated
+        /// The helper could not be launched, as when icecap's bundle has been deleted
+        /// while it runs.
+        case launch
     }
 
     public enum Next: Equatable, Sendable {
@@ -51,12 +60,17 @@ public struct SpacerLifecycle: Equatable, Sendable {
         case positionChanged(CGFloat)
         /// The helper reported that its spacer has been placed.
         case placed(Generation)
-        /// The helper's process has exited, or could not be launched.
+        /// The helper's process has exited.
         case exited(Generation)
+        /// The helper's process could not be launched.
+        case launchFailed(Generation)
         /// The helper did not report that it was placed within `placementTimeLimit`.
         case placementTimedOut(Generation)
         /// The divider lay off every display after the spacer widened.
         case dividerPushedOff(Generation)
+        /// The group still lay on the divider's display once the menu bar had had time to
+        /// lay it out after the spacer widened.
+        case groupNotPushedOff(Generation)
         /// The person asked to try placing the spacer again.
         case retry
     }
@@ -83,7 +97,12 @@ public struct SpacerLifecycle: Equatable, Sendable {
         if case .placed(let generation) = phase { generation } else { nil }
     }
 
-    public var isFailed: Bool { phase == .failed }
+    public var isFailed: Bool { failure != nil }
+
+    /// Why the lifecycle gave up, if it has.
+    public var failure: Failure? {
+        if case .failed(let failure) = phase { failure } else { nil }
+    }
 
     /// The failures at the current position that counted when last recorded.
     public var failureCount: Int { failureTimes.count }
@@ -117,11 +136,11 @@ public struct SpacerLifecycle: Equatable, Sendable {
             case .stopping(generation, .start):
                 return start()
             case .stopping(generation, .fail):
-                phase = .failed
+                phase = .failed(.repeated)
                 return []
             case .starting(generation), .placed(generation):
                 if recordFailure(at: time) {
-                    phase = .failed
+                    phase = .failed(.repeated)
                     return []
                 }
                 return start()
@@ -129,11 +148,16 @@ public struct SpacerLifecycle: Equatable, Sendable {
                 return []
             }
 
+        case .launchFailed(let generation):
+            guard phase == .starting(generation) else { return [] }
+            phase = .failed(.launch)
+            return []
+
         case .placementTimedOut(let generation):
             guard phase == .starting(generation) else { return [] }
             return fail(generation, at: time)
 
-        case .dividerPushedOff(let generation):
+        case .dividerPushedOff(let generation), .groupNotPushedOff(let generation):
             guard phase == .placed(generation) else { return [] }
             return fail(generation, at: time)
 

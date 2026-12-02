@@ -107,18 +107,48 @@ enum Installation {
 
     /// Asks any running icecap launched from `bundleURL` to quit, and waits a while for it.
     private static func terminateCopies(at bundleURL: URL) throws {
-        guard let identifier = Bundle.main.bundleIdentifier else { return }
-        let ownIdentifier = ProcessInfo.processInfo.processIdentifier
-        let copies = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).filter {
-            $0.processIdentifier != ownIdentifier
-                && $0.bundleURL?.standardizedFileURL == bundleURL.standardizedFileURL
+        let copies = otherCopies().filter { $0.bundleURL?.standardizedFileURL == bundleURL.standardizedFileURL }
+        guard terminate(copies) else { throw OlderCopyStillRunning(bundleURL: bundleURL) }
+    }
+
+    /// Asks every other running copy of icecap to quit and waits a while for them, so that
+    /// this copy takes over. Returns whether they all quit; if one did not, the person is
+    /// told, and this copy must end instead.
+    static func endOtherCopies() -> Bool {
+        let copies = otherCopies()
+        guard !copies.isEmpty else { return true }
+        for copy in copies {
+            log.notice("quitting the copy of icecap at \(copy.bundleURL?.path ?? "an unknown place", privacy: .public)")
         }
+        guard !terminate(copies) else { return true }
+        let path = copies.first { !$0.isTerminated }?.bundleURL?.path ?? "another place"
+        log.error("the copy of icecap at \(path, privacy: .public) did not quit")
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "Another copy of icecap is running"
+        alert.informativeText = "The copy at \(path) did not quit, so this copy will quit instead."
+        alert.runModal()
+        return false
+    }
+
+    /// The running copies of icecap other than this one.
+    private static func otherCopies() -> [NSRunningApplication] {
+        guard let identifier = Bundle.main.bundleIdentifier else { return [] }
+        let ownIdentifier = ProcessInfo.processInfo.processIdentifier
+        return NSRunningApplication.runningApplications(withBundleIdentifier: identifier).filter {
+            $0.processIdentifier != ownIdentifier
+        }
+    }
+
+    /// Asks the copies to quit and waits up to `terminationWaitLimit` for them; returns
+    /// whether they all did.
+    private static func terminate(_ copies: [NSRunningApplication]) -> Bool {
         copies.forEach { $0.terminate() }
         let deadline = Date().addingTimeInterval(terminationWaitLimit)
         while copies.contains(where: { !$0.isTerminated }), Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
-        guard copies.allSatisfy(\.isTerminated) else { throw OlderCopyStillRunning(bundleURL: bundleURL) }
+        return copies.allSatisfy(\.isTerminated)
     }
 
     /// Removes the quarantine attribute from the copy. This copy already passed Gatekeeper
