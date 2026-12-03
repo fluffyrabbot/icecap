@@ -1,6 +1,7 @@
 import AppKit
 import IcecapCore
 import OSLog
+import PermissionGuide
 import ServiceManagement
 
 /// Owns the divider, the narrow status item that shows the chevron, and the spacer, the
@@ -91,6 +92,9 @@ final class DividerController: NSObject {
     private var environmentObservers: [(NotificationCenter, NSObjectProtocol)] = []
     /// Whether icecap holds the Accessibility permission, checked for as long as it runs.
     private let permission = AccessibilityPermission()
+    /// Leads to the Accessibility list while the permission is missing, with icecap's tile
+    /// to drag into it, and opens the pane alone once it is held.
+    private let accessibilityGuide = PermissionGuide(list: .accessibility()) { PermissionState.allowsAccessibility }
     /// Where icecap's bundle, which holds the spacer's helper, lies now.
     private let bundleLocation = BundleLocation()
     /// Watches whether the system keeps the divider in the menu bar.
@@ -123,6 +127,7 @@ final class DividerController: NSObject {
             guard let self else { return }
             self.startPeek(groupProcesses: self.listedGroupProcesses)
         }
+        panel.onOpenAccessibilitySettings = { [weak self] in self?.accessibilityGuide.show() }
         panel.onClose = { [weak self] state in self?.panelClosed(state) }
         updater.onWaitingUpdateChange = { [weak self] in self?.updateChevron() }
     }
@@ -1627,7 +1632,7 @@ final class DividerController: NSObject {
     }
 
     @objc private func openAccessibilitySettings() {
-        GroupPanel.openAccessibilitySettings()
+        accessibilityGuide.show()
     }
 
     // MARK: First position

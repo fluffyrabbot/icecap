@@ -39,6 +39,7 @@ final class GroupPanel: NSObject, NSSearchFieldDelegate {
 
     var onChoose: ((Entry) -> Void)?
     var onShowInMenuBar: (() -> Void)?
+    var onOpenAccessibilitySettings: (() -> Void)?
     /// Called with the state the panel showed, whenever it closes, however it closes.
     var onClose: ((State) -> Void)?
 
@@ -124,12 +125,6 @@ final class GroupPanel: NSObject, NSSearchFieldDelegate {
         onClose?(state)
     }
 
-    static func openAccessibilitySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
     // MARK: Keyboard
 
     /// Performs a command from the search field or the panel. Returns whether it was handled.
@@ -175,7 +170,7 @@ final class GroupPanel: NSObject, NSSearchFieldDelegate {
             onShowInMenuBar?()
         case .openAccessibilitySettings:
             close()
-            Self.openAccessibilitySettings()
+            onOpenAccessibilitySettings?()
         case .done:
             close()
         }

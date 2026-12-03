@@ -13,6 +13,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1"),
+        .package(url: "https://github.com/fluffyrabbot/permissionguide", from: "0.1.2"),
     ],
     targets: [
         .target(name: "IcecapCore"),
@@ -20,6 +21,7 @@ let package = Package(
             name: "Icecap",
             dependencies: [
                 "IcecapCore",
+                .product(name: "PermissionGuide", package: "permissionguide"),
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
             // Scripts/build-app.sh copies Sparkle.framework into the bundle's Frameworks.
