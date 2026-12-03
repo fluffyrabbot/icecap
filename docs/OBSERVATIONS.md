@@ -110,3 +110,14 @@ off and on again under Allow in the Menu Bar in the Menu Bar settings.
   group again.
 - An item pushed off the display while turned on kept a Control Center window, marked as
   not on screen, with exactly the frame of the item's own window.
+
+## Withdrawing and granting Accessibility
+
+Observed on 2026-12-03 on macOS 26.7.4 (25G424), on the same Mac, with icecap running and
+checking every two seconds, while its switch under Privacy & Security › Accessibility was
+turned off and on again.
+
+- Turning the switch off asked for Touch ID or the password; turning it on again a few
+  seconds later did not.
+- `AXIsProcessTrusted` answered false at the first check after the switch was turned off,
+  and true at the first check after it was turned on again, in the same process.
