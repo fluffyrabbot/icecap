@@ -13,7 +13,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1"),
-        .package(url: "https://github.com/fluffyrabbot/permissionguide", from: "0.1.2"),
+        .package(url: "https://github.com/fluffyrabbot/permissionguide", from: "0.1.3"),
     ],
     targets: [
         .target(name: "IcecapCore"),

@@ -1,13 +1,13 @@
 {
-  "originHash" : "75f0e868fdcce3763aec9d54583035e3dca4cbf6e06aaa4680a016f81872009f",
+  "originHash" : "61d7aa3b60a97e34e1e199862ad2f287f34088ae5603069cf3d9b64eb52a4a0f",
   "pins" : [
     {
       "identity" : "permissionguide",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/fluffyrabbot/permissionguide",
       "state" : {
-        "revision" : "c873e7494fa9603f611d9129ab689452c8f0ab10",
-        "version" : "0.1.2"
+        "revision" : "9ad7d1c2c172ff33e3ccbcbf4b921959a0131856",
+        "version" : "0.1.3"
       }
     },
     {
